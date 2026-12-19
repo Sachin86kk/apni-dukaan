@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
+const temp=mkdtempSync(join(tmpdir(),'dukaan-test-'));const dbpath=join(temp,'test.sqlite');
+let base,child;
+function client(){let cookie='';return async(path,{data,csrf,json=false}={})=>{const headers={};if(cookie)headers.Cookie=cookie;if(data){headers['Content-Type']=json?'application/json':'application/x-www-form-urlencoded';if(csrf)data={...data,csrf};}const r=await fetch(base+path,{method:data?'POST':'GET',headers,body:data?(json?JSON.stringify(data):new URLSearchParams(data)):undefined,redirect:'manual'});if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];const text=await r.text();return {status:r.status,text,location:r.headers.get('location'),csrf:text.match(/data-csrf="([a-f0-9]{64})"/)?.[1],data:()=>JSON.parse(text)};};}
+test('full business flow: authentication, stock, COD, partial udhaar, full udhaar, payment reversals and access control',async()=>{
+ child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,PORT:'0',HOST:'127.0.0.1',DB_PATH:dbpath,ADMIN_EMAIL:'owner@example.com',ADMIN_MOBILE:'9876543210',ADMIN_PASSWORD:'OwnerTestPass123!',DEMO_DATA:'false',PUBLIC_URL:'',COOKIE_SECURE:'false'},stdio:['ignore','pipe','pipe']});
+ try{let output='';await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('server startup timed out')),10000);child.stdout.on('data',c=>{output+=c;const m=output.match(/listening on port (\d+)/);if(m){base='http://127.0.0.1:'+m[1];clearTimeout(timeout);resolve();}});child.stderr.on('data',c=>process.stderr.write(c));child.once('exit',n=>{clearTimeout(timeout);reject(Error('server stopped '+n));});});
+ const owner=client(),customer=client(),other=client(),guest=client();
+ assert.equal((await guest('/admin')).status,303);assert.equal((await guest('/')).status,200);
+ assert.equal((await owner('/login',{data:{login:'owner@example.com',password:'wrong'}})).status,401);
+ assert.equal((await owner('/login',{data:{login:'owner@example.com',password:'OwnerTestPass123!'}})).location,'/admin');
+ const admin=await owner('/admin');assert.equal(admin.status,200);assert.ok(admin.csrf);const ac=admin.csrf;
+ assert.equal((await owner('/admin/products/new',{data:{name:'Rice',category:'Grocery',unit:'1 kg',price:'100.00',stock:'20',active:'1'}})).status,403);
+ assert.equal((await owner('/admin/products/new',{csrf:ac,data:{name:'Rice',category:'Grocery',unit:'1 kg',price:'100.00',stock:'20',active:'1'}})).status,303);
+ assert.match((await customer('/')).text,/Rice/);
+ assert.equal((await customer('/register',{data:{name:'Ravi',email:'ravi@example.com',mobile:'9123456789',password:'Customer123!'}})).status,303);
+ assert.equal((await other('/register',{data:{name:'Other',mobile:'9234567890',password:'Customer456!'}})).status,303);
+ const cc=(await customer('/cart')).csrf;assert.ok(cc);assert.equal((await customer('/admin')).status,403);assert.equal((await owner('/orders')).status,403);
+ const req={items:[{id:1,qty:3}],mode:'PARTIAL',deposit:'100',address:'Patna',contact:'9123456789'};
+ assert.equal((await customer('/api/orders',{json:true,data:req})).status,403);
+ const partial=await customer('/api/orders',{json:true,csrf:cc,data:req});assert.equal(partial.status,201);const id=partial.data().id;
+ assert.equal((await other('/orders/'+id)).status,404);assert.match((await customer('/orders/'+id)).text,/₹300\.00/);
+ let db=new DatabaseSync(dbpath);assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock,17);assert.equal(db.prepare('SELECT promised FROM orders WHERE id=?').get(id).promised,10000);assert.equal(db.prepare('SELECT COUNT(*) n FROM payments').get().n,0);
+ const receipt=(amount,kind='receipt',note='')=>owner(`/admin/orders/${id}/payment`,{csrf:ac,data:{amount,kind,note,method:'Cash'}});
+ assert.equal((await receipt('301')).status,400);assert.equal((await receipt('100')).status,303);assert.equal((await receipt('50')).status,303);assert.equal((await receipt('50','reverse','')).status,400);assert.equal((await receipt('25','reverse','Correction')).status,303);assert.equal(db.prepare('SELECT SUM(amount) total FROM payments WHERE order_id=?').get(id).total,12500);
+ assert.match((await owner('/admin/customers')).text,/₹175\.00/);
+ assert.equal((await owner(`/admin/orders/${id}/status`,{csrf:ac,data:{status:'Cancelled'}})).status,400);
+ const credit=await customer('/api/orders',{json:true,csrf:cc,data:{...req,mode:'CREDIT',items:[{id:1,qty:2}]}});assert.equal(credit.status,201);const cid=credit.data().id;assert.equal(db.prepare('SELECT promised FROM orders WHERE id=?').get(cid).promised,0);
+ assert.equal((await owner(`/admin/orders/${cid}/status`,{csrf:ac,data:{status:'Cancelled'}})).status,303);assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock,17);
+ const cod=await customer('/api/orders',{json:true,csrf:cc,data:{...req,mode:'COD',items:[{id:1,qty:1}]}});assert.equal(cod.status,201);assert.equal(db.prepare('SELECT promised FROM orders WHERE id=?').get(cod.data().id).promised,10000);
+ assert.equal((await customer('/api/orders',{json:true,csrf:cc,data:{...req,items:[{id:1,qty:99}]}})).status,400);assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock,16);
+ assert.equal((await owner('/admin/products/1',{csrf:ac,data:{name:'Rice',category:'Grocery',unit:'1 kg',price:'120.00',stock:'16',active:'1'}})).status,303);assert.equal(db.prepare('SELECT price FROM order_items WHERE order_id=?').get(id).price,10000);
+ assert.equal((await customer('/logout',{csrf:cc,data:{}})).status,303);assert.equal((await customer('/login',{data:{login:'9123456789',password:'Customer123!'}})).status,303);assert.equal((await customer('/orders')).status,200);
+ db.close();
+ }finally{if(child&&child.exitCode===null){child.kill();await once(child,'exit');}rmSync(temp,{recursive:true,force:true});}
+});
