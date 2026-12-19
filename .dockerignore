@@ -1,0 +1,9 @@
+.env
+.env.*
+*.sqlite
+*.sqlite-*
+data/
+backups/
+node_modules/
+.git/
+test/
