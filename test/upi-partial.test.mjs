@@ -62,6 +62,36 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  const full=await b('/api/orders',{...req,mode:'UPI',items:[{id:1,qty:1}]},cc);assert.equal(full.status,201);const fp='/orders/'+full.json().id;
  assert.match((await b(fp)).text,/am=100\.00/);assert.match((await b(fp)).text,/pa=newshop%40bank/);
  assert.equal((await b(fp+'/upi-claim',{utr:'123456789012'},cc)).status,400);
+ // Cancellation: both roles, server deadline, one stock restoration, free refund accounting.
+ assert.match((await b(fp)).text,/data-cancel-clock/);
+ assert.equal((await other(fp+'/cancel',{confirmCancel:'1'},oc)).status,404);
+ assert.equal((await b(fp+'/cancel',{confirmCancel:'1',reason:'Changed mind'},cc)).status,303);
+ assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(full.json().id).status,'Cancelled');
+ assert.equal((await b(fp+'/cancel',{confirmCancel:'1'},cc)).status,409);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM stock_log WHERE order_id=? AND reason='Order cancelled'").get(full.json().id).n,1);
+ assert.equal((await b(fp+'/upi-qr')).status,404);
+ assert.equal((await b(fp+'/upi-claim',{utr:'987654321012'},cc)).status,303);
+ const lateClaim=db.prepare('SELECT id FROM upi_claims WHERE order_id=?').get(full.json().id).id;
+ assert.equal((await a('/admin/orders/'+full.json().id+'/upi-review',{claim:lateClaim,decision:'approve',note:'Actual late receipt'},ac)).status,303);
+ assert.match((await b(fp)).text,/Refund due/);
+ assert.equal((await a('/admin/orders/'+full.json().id+'/payment',{kind:'reverse',method:'UPI (manual)',amount:'100',note:'Test refund actually paid'},ac)).status,303);
+ assert.equal((await a('/admin/orders/'+full.json().id+'/payment',{kind:'reverse',method:'UPI (manual)',amount:'1',note:'Duplicate'},ac)).status,400);
+ const newOrder=async()=>{const r=await b('/api/orders',{...req,mode:'COD',items:[{id:1,qty:1}]},cc);assert.equal(r.status,201,r.text);return r.json().id;};
+ const approved=await newOrder();
+ assert.equal((await a('/admin/orders/'+approved+'/status',{status:'Processing'},ac)).status,303);
+ assert.equal((await b('/orders/'+approved+'/cancel',{confirmCancel:'1'},cc)).status,303);
+ const shop=await newOrder();assert.equal((await a('/admin/orders/'+shop+'/cancel',{confirmCancel:'1'},ac)).status,303);
+ const exp=await newOrder();db.prepare("UPDATE orders SET created_at=datetime('now','-5 minutes') WHERE id=?").run(exp);
+ assert.doesNotMatch((await b('/orders/'+exp)).text,/data-cancel-form/);
+ assert.equal((await b('/orders/'+exp+'/cancel',{confirmCancel:'1'},cc)).status,409);
+ assert.equal((await a('/admin/orders/'+exp+'/cancel',{confirmCancel:'1'},ac)).status,409);
+ assert.equal((await a('/admin/orders/'+exp+'/status',{status:'Cancelled'},ac)).status,400);
+ assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(exp).status,'Placed');
+ assert.equal((await a(admin+'/cancel',{confirmCancel:'1'},ac)).status,303);
+ assert.equal(paid(),50000);assert.match((await b(path)).text,/Refund due/);
+ assert.equal((await a(admin+'/payment',{kind:'reverse',method:'Cash',amount:'500',note:'Test actual refund'},ac)).status,303);
+ assert.equal(paid(),0);
+
  }finally{db.close();}
  }finally{if(child.exitCode===null){child.kill();await once(child,'exit');}rmSync(dir,{recursive:true,force:true});}
 });
