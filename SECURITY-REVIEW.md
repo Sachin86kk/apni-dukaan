@@ -20,3 +20,7 @@ Scope: source review and local automated tests, not an independent penetration t
 6. Schedule encrypted offsite backups and test full restoration. Do not store backups on the same volume as the only copy. Do not use demo data with real accounts.
 
 No secrets, customer records or database are bundled. The production startup guard is not evidence of host or provider configuration. Do not expose publicly until these gates are satisfied.
+
+## v1.2 controlled trial exception
+
+`AUTH_MODE=password` explicitly opts into password-only authentication without any SMS provider. Signup/login and role isolation are tested locally, including secure cookies, hashed password, weak password rejection, and mobile_verified remaining 0. Email and phone ownership are not verified; duplicate or impersonated contact identifiers are possible. Limit trial use to trusted customers, manually confirm credit requests, and do not represent this mode as an identity-verified public production launch. No real SMS testing, independent audit, password recovery or admin MFA is claimed. The original OTP mode remains available.
