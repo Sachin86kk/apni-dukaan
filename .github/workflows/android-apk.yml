@@ -1,0 +1,29 @@
+name: Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - 'public/icon-192.png'
+      - '.github/workflows/android-apk.yml'
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build signed test APK
+        run: bash mobile/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Apni-Dukaan-Android
+          path: mobile/out/Apni-Dukaan-test.apk
