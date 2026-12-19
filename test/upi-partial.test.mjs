@@ -22,7 +22,7 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  const settings={label:'Primary UPI',vpa:'shop@bank',payee:'Test Shop',enabled:'1',current:password};
  assert.equal((await a('/admin/payment-settings',settings,ac)).status,303);
  assert.match((await b('/cart')).text,/value="UPI_PARTIAL"/);
- assert.match((await a('/admin/payment-settings')).text,/Primary UPI/);
+ const savedPage=await a('/admin/payment-settings');assert.match(savedPage.text,/Primary UPI/);assert.match(savedPage.text,/Payment account saved successfully/);assert.doesNotMatch((await a('/admin/payment-settings')).text,/Payment account saved successfully/);
  assert.match((await a('/admin/payment-settings?edit=1')).text,/Update payment account/);
  assert.equal((await a('/admin/payment-settings',{...settings,account_id:'1',label:'Updated UPI'},ac)).status,303);
  assert.match((await a('/admin/payment-settings')).text,/Updated UPI/);
