@@ -4,7 +4,7 @@ COPY package.json server.mjs ./
 COPY public ./public
 COPY scripts ./scripts
 RUN mkdir -p /app/data && chown -R node:node /app
-USER node
 ENV PORT=3000 DB_PATH=/app/data/dukaan.sqlite
 EXPOSE 3000
-CMD ["node","server.mjs"]
+# Railway mounts a new volume after build; prepare it, then drop privileges.
+CMD ["node","--input-type=module","-e","import { chownSync, chmodSync } from 'node:fs'; if (process.getuid() === 0) { chownSync('/app/data',1000,1000); chmodSync('/app/data',0o700); process.initgroups('node','node'); process.setgid('node'); process.setuid('node'); } await import('./server.mjs');"]
