@@ -11,7 +11,7 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,NODE_ENV:'test',AUTH_MODE:'password',REQUIRE_VERIFIED_SIGNUP:'false',PUBLIC_URL:'',COOKIE_SECURE:'false',DB_PATH:dbpath,PORT:'0',HOST:'127.0.0.1',ADMIN_EMAIL:'owner@example.com',ADMIN_PASSWORD:password,DEMO_DATA:'false',BREVO_API_KEY:'',RESEND_API_KEY:''},stdio:['ignore','pipe','inherit']});
  try{
  const port=await new Promise((ok,bad)=>{const timer=setTimeout(()=>bad(Error('startup timeout')),10000);child.stdout.on('data',x=>{const m=String(x).match(/listening on port (\d+)/);if(m){clearTimeout(timer);ok(m[1]);}});child.once('exit',n=>{clearTimeout(timer);bad(Error('exit '+n));});});
- const client=()=>{let cookie='';return async(path,data,csrf)=>{const r=await fetch('http://127.0.0.1:'+port+path,{method:data?'POST':'GET',headers:{Cookie:cookie,...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify({...data,csrf}):undefined,redirect:'manual'});if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];const png=r.headers.get('content-type')==='image/png';const bytes=png?Buffer.from(await r.arrayBuffer()):null;const text=png?'':await r.text();return {status:r.status,text,bytes,csrf:text.match(/data-csrf="([a-f0-9]{64})"/)?.[1],json:()=>JSON.parse(text)};};};
+ const client=()=>{let cookie='';return async(path,data,csrf)=>{const r=await fetch('http://127.0.0.1:'+port+path,{method:data?'POST':'GET',headers:{Cookie:cookie,...(data&&!(data instanceof FormData)?{'Content-Type':'application/json'}:{})},body:data instanceof FormData?data:data?JSON.stringify({...data,csrf}):undefined,redirect:'manual'});if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];const png=r.headers.get('content-type')==='image/png';const bytes=png?Buffer.from(await r.arrayBuffer()):null;const text=png?'':await r.text();return {status:r.status,text,bytes,csrf:text.match(/data-csrf="([a-f0-9]{64})"/)?.[1],json:()=>JSON.parse(text)};};};
  const a=client(),b=client(),other=client();
  assert.equal((await a('/admin/login',{login:'owner@example.com',password})).status,303);
  const ac=(await a('/admin/payment-settings')).csrf;assert.ok(ac);
@@ -27,6 +27,18 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  assert.equal((await a('/admin/payment-settings',{...settings,account_id:'1',label:'Updated UPI'},ac)).status,303);
  assert.match((await a('/admin/payment-settings')).text,/Updated UPI/);
  assert.equal((await a('/admin/products/new',{name:'Rice',category:'Grocery',unit:'kg',price:'100.00',stock:'20',active:'1'},ac)).status,303);
+ assert.match((await a('/admin/products/1')).text,/enctype="multipart\/form-data"/);
+ const pngBytes=await (await import('sharp')).default({create:{width:20,height:20,channels:3,background:'#227755'}}).png().toBuffer();
+ const uploadForm=new FormData();for(const [k,v] of Object.entries({name:'Rice',category:'Grocery',unit:'kg',price:'100.00',stock:'20',active:'1',csrf:ac}))uploadForm.set(k,v);uploadForm.set('photo',new Blob([pngBytes],{type:'image/png'}),'rice.png');
+ assert.equal((await a('/admin/products/1',uploadForm,ac)).status,303);
+ const uploaded=(await b('/')).text.match(/\/product-images\/1\/[a-f0-9]{32}\.webp/);assert.ok(uploaded);
+ const photoResponse=await fetch('http://127.0.0.1:'+port+uploaded[0]);assert.equal(photoResponse.status,200);assert.equal(photoResponse.headers.get('content-type'),'image/webp');assert.equal(Buffer.from(await photoResponse.arrayBuffer()).toString('ascii',8,12),'WEBP');
+ uploadForm.set('photo',new Blob(['<svg onload="alert(1)"/>'],{type:'image/png'}),'fake.png');
+ assert.equal((await a('/admin/products/1',uploadForm,ac)).status,400);
+ assert.match((await b('/')).text,new RegExp(uploaded[0]));
+ assert.equal((await a('/admin/products/1',{name:'Rice',category:'Grocery',unit:'kg',price:'100.00',stock:'20',active:'1',removePhoto:'1'},ac)).status,303);
+ assert.equal((await fetch('http://127.0.0.1:'+port+uploaded[0])).status,404);
+
  const req={mode:'UPI_PARTIAL',items:[{id:1,qty:5}],address:'Patna',contact:'9123456789',deposit:'200.50'};
  assert.equal((await b('/api/orders',{...req,deposit:'500'},cc)).status,400);
  assert.equal((await b('/api/orders',{...req,deposit:'0'},cc)).status,400);
