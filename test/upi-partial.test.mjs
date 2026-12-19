@@ -11,12 +11,29 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,NODE_ENV:'test',AUTH_MODE:'password',REQUIRE_VERIFIED_SIGNUP:'false',PUBLIC_URL:'',COOKIE_SECURE:'false',DB_PATH:dbpath,PORT:'0',HOST:'127.0.0.1',ADMIN_EMAIL:'owner@example.com',ADMIN_PASSWORD:password,DEMO_DATA:'false',BREVO_API_KEY:'',RESEND_API_KEY:''},stdio:['ignore','pipe','inherit']});
  try{
  const port=await new Promise((ok,bad)=>{const timer=setTimeout(()=>bad(Error('startup timeout')),10000);child.stdout.on('data',x=>{const m=String(x).match(/listening on port (\d+)/);if(m){clearTimeout(timer);ok(m[1]);}});child.once('exit',n=>{clearTimeout(timer);bad(Error('exit '+n));});});
- const client=()=>{let cookie='';return async(path,data,csrf)=>{const r=await fetch('http://127.0.0.1:'+port+path,{method:data?'POST':'GET',headers:{Cookie:cookie,...(data&&!(data instanceof FormData)?{'Content-Type':'application/json'}:{})},body:data instanceof FormData?data:data?JSON.stringify({...data,csrf}):undefined,redirect:'manual'});if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];const png=r.headers.get('content-type')==='image/png';const bytes=png?Buffer.from(await r.arrayBuffer()):null;const text=png?'':await r.text();return {status:r.status,text,bytes,csrf:text.match(/data-csrf="([a-f0-9]{64})"/)?.[1],json:()=>JSON.parse(text)};};};
+ const client=()=>{let cookie='';return async(path,data,csrf)=>{const r=await fetch('http://127.0.0.1:'+port+path,{method:data?'POST':'GET',headers:{Cookie:cookie,...(data&&!(data instanceof FormData)?{'Content-Type':'application/json'}:{})},body:data instanceof FormData?data:data?JSON.stringify({...data,csrf}):undefined,redirect:'manual'});if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];const png=['image/png','application/vnd.sqlite3'].includes(r.headers.get('content-type'));const bytes=png?Buffer.from(await r.arrayBuffer()):null;const text=png?'':await r.text();return {status:r.status,text,bytes,csrf:text.match(/data-csrf="([a-f0-9]{64})"/)?.[1],json:()=>JSON.parse(text)};};};
  const a=client(),b=client(),other=client();
  assert.equal((await a('/admin/login',{login:'owner@example.com',password})).status,303);
  const ac=(await a('/admin/payment-settings')).csrf;assert.ok(ac);
  assert.equal((await b('/register',{name:'Buyer',email:'buyer@example.com',mobile:'9123456789',password:'BuyerPassword123!'})).status,303);
  const cc=(await b('/cart')).csrf;assert.ok(cc);
+ // Owner-only, fixed projections, search, CSV and clean SQLite snapshot.
+ const dbPage=await a('/admin/database?table=users&q=Buyer');assert.equal(dbPage.status,200);assert.match(dbPage.text,/Buyer/);assert.match(dbPage.text,/matching records/);assert.doesNotMatch(dbPage.text,/<th>password<\/th>|<th>token<\/th>/);
+ assert.equal((await a('/admin/database?table=sessions')).status,404);
+ assert.equal((await a('/admin/database?table=users%3BDROP%20TABLE%20users')).status,404);
+ assert.equal((await a('/admin/database/export',{table:'users',current:'wrong'},ac)).status,403);
+ const csv=await a('/admin/database/export',{table:'users',q:'Buyer',current:password},ac);assert.equal(csv.status,200);assert.match(csv.text,/buyer@example.com/);assert.doesNotMatch(csv.text,/owner@example.com|"password"|"token"/);
+ const staff=client();assert.equal((await a('/api/admin/admins',{name:'Staff',email:'staff@example.com',password:'StaffPassword123456!',current:password},ac)).status,201);
+ assert.equal((await staff('/admin/login',{login:'staff@example.com',password:'StaffPassword123456!'})).status,303);
+ const sc=(await staff('/admin')).csrf;
+ assert.equal((await staff('/admin/database')).status,403);
+ assert.equal((await staff('/admin/database/export',{table:'users',current:'StaffPassword123456!'},sc)).status,403);
+ assert.equal((await staff('/admin/database/backup',{current:'StaffPassword123456!',confirmBackup:'1'},sc)).status,403);
+ assert.equal((await a('/admin/database/backup',{current:password,confirmBackup:'0'},ac)).status,400);
+ const backup=await a('/admin/database/backup',{current:password,confirmBackup:'1'},ac);assert.equal(backup.status,200,backup.text);assert.equal(backup.bytes.subarray(0,15).toString(),'SQLite format 3');
+ const backupPath=join(dir,'downloaded.sqlite');(await import('node:fs')).writeFileSync(backupPath,backup.bytes);const copy=new DatabaseSync(backupPath);try{assert.equal(copy.prepare('SELECT COUNT(*) n FROM sessions').get().n,0);assert.equal(copy.prepare("SELECT COUNT(*) n FROM users WHERE email='buyer@example.com'").get().n,1);assert.equal(copy.prepare('PRAGMA quick_check').get().quick_check,'ok');}finally{copy.close();}
+ assert.equal((await b('/cart')).status,200);
+
  assert.doesNotMatch((await b('/cart')).text,/value="UPI_PARTIAL"/);
  assert.equal((await a('/admin/payment-settings',{vpa:'shop@bank',payee:'Test Shop',enabled:'1',current:'wrong'},ac)).status,403);
  const settings={label:'Primary UPI',vpa:'shop@bank',payee:'Test Shop',enabled:'1',current:password};
