@@ -16,8 +16,8 @@ test('production password-only trial: signup, database login, no OTP and isolate
  assert.equal((await call('/register',{...reg,password:'short'})).status,400);
  const signed=await call('/register',reg);assert.equal(signed.status,303);assert.match(signed.headers.get('set-cookie'),/HttpOnly; SameSite=Lax.*Secure/);const cookie=signed.headers.get('set-cookie').split(';')[0];
  const db=new DatabaseSync(dbpath);const user=db.prepare('SELECT * FROM users WHERE email=?').get(reg.email);assert.equal(user.mobile_verified,0);assert.notEqual(user.password,reg.password);db.close();
- assert.equal((await call('/register',reg)).status,400);assert.equal((await call('/login',{login:reg.email,password:'wrong'})).status,401);assert.equal((await call('/login',{login:reg.email,password:reg.password})).status,303);assert.equal((await call('/admin',null,cookie)).status,403);assert.equal((await call('/orders',null,cookie)).status,200);
+ assert.equal((await call('/register',reg)).status,400);assert.equal((await call('/login',{login:reg.email,password:'wrong'})).status,401);assert.equal((await call('/login',{login:reg.email,password:reg.password})).status,303);assert.equal((await call('/admin',null,cookie)).status,303);assert.equal((await call('/orders',null,cookie)).status,200);
  assert.equal((await call('/otp/send',{mobile:'9123456789'})).status,503);assert.equal((await call('/register/send',{mobile:'9123456789'})).status,503);
- assert.equal((await call('/login',{login:'owner@store.test',password:'UniqueOwnerTestPass123!'})).headers.get('location'),'/admin');
+ assert.equal((await call('/admin/login',{login:'owner@store.test',password:'UniqueOwnerTestPass123!'})).headers.get('location'),'/admin');
  }finally{if(child.exitCode===null){child.kill();await once(child,'exit');}rmSync(dir,{recursive:true,force:true});}
 });
