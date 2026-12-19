@@ -27,11 +27,11 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  assert.equal((await a('/admin/payment-settings',{...settings,account_id:'1',label:'Updated UPI'},ac)).status,303);
  assert.match((await a('/admin/payment-settings')).text,/Updated UPI/);
  assert.equal((await a('/admin/products/new',{name:'Rice',category:'Grocery',unit:'kg',price:'100.00',stock:'20',active:'1'},ac)).status,303);
- assert.match((await b('/')).text,/20 kg left/);
+ assert.match((await b('/')).text,/20 kg available/);
  assert.equal((await a('/admin/products/new',{name:'Oil',category:'Grocery',unit:'500 ml',price:'50',stock:'4',active:'1'},ac)).status,303);
  assert.equal((await a('/admin/products/new',{name:'Soap',category:'Grocery',unit:'piece',price:'20',stock:'0',active:'1'},ac)).status,303);
- assert.match((await b('/')).text,/2 litre \(4 selling units\) left/);
- assert.match((await b('/')).text,/Out of stock/);
+ assert.match((await b('/')).text,/2 litre available/);
+ assert.match((await b('/')).text,/Sold out/);
  const stockQuote=(await b('/api/cart',{items:[{id:2,qty:5},{id:3,qty:1}]})).json().items;
  assert.equal(stockQuote[0].stockLabel,'2 litre (4 selling units)');
  assert.equal(stockQuote[1].stock,0);
