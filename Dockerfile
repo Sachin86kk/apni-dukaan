@@ -4,6 +4,8 @@ COPY package.json server.mjs ./
 RUN npm install --omit=dev --package-lock=false --ignore-scripts --no-audit --no-fund && node --check server.mjs
 COPY public ./public
 COPY scripts ./scripts
+COPY test/upi-partial.test.mjs ./test/upi-partial.test.mjs
+RUN node --test test/upi-partial.test.mjs
 RUN mkdir -p /app/data && chown -R node:node /app
 ENV PORT=3000 DB_PATH=/app/data/dukaan.sqlite
 EXPOSE 3000
