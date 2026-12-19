@@ -19,9 +19,13 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  const cc=(await b('/cart')).csrf;assert.ok(cc);
  assert.doesNotMatch((await b('/cart')).text,/value="UPI_PARTIAL"/);
  assert.equal((await a('/admin/payment-settings',{vpa:'shop@bank',payee:'Test Shop',enabled:'1',current:'wrong'},ac)).status,403);
- const settings={vpa:'shop@bank',payee:'Test Shop',enabled:'1',current:password};
+ const settings={label:'Primary UPI',vpa:'shop@bank',payee:'Test Shop',enabled:'1',current:password};
  assert.equal((await a('/admin/payment-settings',settings,ac)).status,303);
  assert.match((await b('/cart')).text,/value="UPI_PARTIAL"/);
+ assert.match((await a('/admin/payment-settings')).text,/Primary UPI/);
+ assert.match((await a('/admin/payment-settings?edit=1')).text,/Update payment account/);
+ assert.equal((await a('/admin/payment-settings',{...settings,account_id:'1',label:'Updated UPI'},ac)).status,303);
+ assert.match((await a('/admin/payment-settings')).text,/Updated UPI/);
  assert.equal((await a('/admin/products/new',{name:'Rice',category:'Grocery',unit:'kg',price:'100.00',stock:'20',active:'1'},ac)).status,303);
  const req={mode:'UPI_PARTIAL',items:[{id:1,qty:5}],address:'Patna',contact:'9123456789',deposit:'200.50'};
  assert.equal((await b('/api/orders',{...req,deposit:'500'},cc)).status,400);
@@ -30,7 +34,9 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  const path='/orders/'+id,admin='/admin/orders/'+id;
  let detail=await b(path);assert.match(detail.text,/am=200\.50/);assert.match(detail.text,/pa=shop%40bank/);assert.match(detail.text,/299\.50/);
  const qr=await b(path+'/upi-qr');assert.equal(qr.status,200);assert.equal(qr.bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
- assert.equal((await a('/admin/payment-settings',{...settings,vpa:'newshop@bank'},ac)).status,303);
+ assert.equal((await a('/admin/payment-settings',{...settings,label:'Secondary UPI',vpa:'newshop@bank'},ac)).status,303);
+ const saved=(await a('/admin/payment-settings')).text;assert.match(saved,/Secondary UPI/);assert.match(saved,/shop@bank/);assert.match(saved,/Inactive/);
+ assert.equal((await a('/admin/payment-settings',{...settings,vpa:'newshop@bank'},ac)).status,400);
  assert.match((await b(path)).text,/pa=shop%40bank/);
  assert.equal((await other('/register',{name:'Other',email:'other@example.com',password:'OtherPassword123!'})).status,303);
  const oc=(await other('/cart')).csrf;assert.equal((await other(path+'/upi-qr')).status,404);assert.equal((await other(path+'/upi-claim',{utr:'123456789012'},oc)).status,404);
@@ -49,6 +55,10 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  assert.equal((await a(admin+'/status',{status:'Processing'},ac)).status,303);
  assert.equal((await a(admin+'/payment',{kind:'receipt',method:'Cash',amount:'299.50',note:'Test balance'},ac)).status,303);
  assert.equal(paid(),50000);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM upi_accounts').get().n,2);
+ assert.equal(db.prepare('SELECT vpa FROM upi_accounts WHERE enabled=1').get().vpa,'newshop@bank');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM upi_account_audit').get().n,4);
+ assert.match((await a('/admin/payment-settings')).text,/123456789012/);
  const full=await b('/api/orders',{...req,mode:'UPI',items:[{id:1,qty:1}]},cc);assert.equal(full.status,201);const fp='/orders/'+full.json().id;
  assert.match((await b(fp)).text,/am=100\.00/);assert.match((await b(fp)).text,/pa=newshop%40bank/);
  assert.equal((await b(fp+'/upi-claim',{utr:'123456789012'},cc)).status,400);
