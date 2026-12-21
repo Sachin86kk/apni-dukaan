@@ -60,6 +60,9 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
 
  assert.match((await b('/')).text,/Out of stock/);
  const stockQuote=(await b('/api/cart',{items:[{id:2,qty:5},{id:3,qty:1}]})).json().items;
+ const cartAssets=(await b('/assets/app.js')).text;assert.match(cartAssets,/cart-quantity-stepper/);assert.match(cartAssets,/data-cart-adjust="-1"/);assert.match(cartAssets,/data-cart-adjust="1"/);assert.match(cartAssets,/cartMutating/);
+ const cartQuote=(await b('/api/cart',{items:[{id:1,qty:2}]})).json().items[0];assert.equal(cartQuote.qty*cartQuote.price,20000);assert.equal(cartQuote.stock,20);
+
  assert.equal(stockQuote[0].stockLabel,'2 litre (4 selling units)');
  assert.equal(stockQuote[1].stock,0);
  assert.doesNotMatch((await a('/admin/products')).text,/Total available stock/);assert.match((await a('/admin/products')).text,/Available quantity/);

@@ -81,3 +81,10 @@
 .grocery-cart-control .out-stock-button{font-size:10px;padding:7px 8px}
 .unit-needs-fix{color:#97601d;font-size:12px;font-weight:600}
 @media(max-width:760px){.grocery-price-action{gap:6px}.grocery-price-action>strong{font-size:15px}.grocery-cart-control .add-product{padding:7px 10px}.product-pack-size{font-size:11px}}
+
+/* Compact, touch-friendly cart quantity control. */
+.cart-quantity-stepper{display:inline-grid;grid-template-columns:34px minmax(23px,auto) 34px;align-items:center;justify-self:end;min-height:36px;border-radius:8px;background:#21853f;color:#fff;overflow:hidden}
+.cart-quantity-stepper button{appearance:none;display:grid;place-items:center;min-width:0;width:34px;min-height:36px;margin:0;border:0;border-radius:0;padding:0;background:transparent;color:#fff;font:700 20px/1 system-ui,sans-serif;cursor:pointer}
+.cart-quantity-stepper button:hover:not(:disabled){background:#ffffff20}.cart-quantity-stepper button:focus-visible{outline:2px solid white;outline-offset:-3px}.cart-quantity-stepper button:disabled{opacity:.55;cursor:wait}
+.cart-quantity-value{font-size:13px;font-weight:750;text-align:center;font-variant-numeric:tabular-nums;padding:0 3px}.cart-item-total{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:480px){.cart-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}.cart-row>div:first-child{grid-row:span 2}.cart-quantity-stepper{grid-column:2}.cart-item-total{grid-column:2;font-size:13px}}
