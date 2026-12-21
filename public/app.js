@@ -47,3 +47,23 @@ document.querySelectorAll('[data-cancel-form]').forEach(form=>{const deadline=Nu
 document.querySelectorAll('[data-product-photo-form]').forEach(form=>{const input=form.querySelector('[data-photo-input]'),img=form.querySelector('[data-photo-img]'),hint=form.querySelector('[data-photo-status]'),placeholder=form.querySelector('[data-photo-placeholder]'),remove=form.querySelector('[name=removePhoto]');let objectUrl,original=img.getAttribute('src');function restore(){if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}if(original&&!remove?.checked){img.src=original;img.hidden=false;placeholder.hidden=true;}else{img.removeAttribute('src');img.hidden=true;placeholder.hidden=false;}}input.addEventListener('change',()=>{input.setCustomValidity('');restore();const file=input.files[0];if(!file){hint.textContent='No new photo selected. Existing image will be kept unless removed.';return;}if(file.size>5*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type)){input.setCustomValidity('Choose a JPG, PNG or WebP photo up to 5 MB.');hint.textContent=input.validationMessage;hint.classList.add('error-text');input.reportValidity();return;}if(remove)remove.checked=false;hint.classList.remove('error-text');objectUrl=URL.createObjectURL(file);img.src=objectUrl;img.hidden=false;placeholder.hidden=true;animate(img,'panel-reveal');hint.textContent=file.name+' — ready to upload when you save the product.';});remove?.addEventListener('change',()=>{if(remove.checked){input.value='';input.setCustomValidity('');}restore();hint.classList.remove('error-text');hint.textContent=remove.checked?'Current photo will be removed when saved.':'Existing photo will be kept unless replaced.';});});
 
 document.querySelectorAll('[data-stock-unit]').forEach(unit=>{const form=unit.closest('form'),qty=form.querySelector('[data-stock-quantity]'),out=form.querySelector('[data-stock-preview]');const update=()=>{const n=Math.max(0,Number(qty.value)||0),raw=unit.value.trim(),m=raw.toLowerCase().match(/^(?:(\d+(?:\.\d{1,3})?)\s*)?(kg|kgs|kilograms?|g|gm|grams?|l|ltr|litres?|liters?|ml|millilitres?|milliliters?|pcs?|pieces?|nos?|units?|packs?|packets?|bottles?|boxes|box|dozen)$/);let factor=1,label=raw||'unit';if(m){factor=Number(m[1]||1);const u=m[2];if(/^(kg|kgs|kilogram)/.test(u))label='kg';else if(/^(g|gm|grams?)$/.test(u)){label='kg';factor/=1000;}else if(/^(ml|millil)/.test(u)){label='litre';factor/=1000;}else if(/^(l|ltr|litres?|liters?)$/.test(u))label='litre';else if(u==='dozen'){label='piece';factor*=12;}else if(/^(pcs?|pieces?|nos?|units?)$/.test(u))label='piece';else label=u.startsWith('pack')?'pack':u.startsWith('bottle')?'bottle':'box';}out.textContent='Available: '+Number((n*factor).toFixed(6)).toLocaleString('en-IN',{maximumFractionDigits:6})+' '+(['piece','pack','bottle','box'].includes(label)&&n*factor!==1?(label==='box'?'boxes':label+'s'):label);};unit.addEventListener('input',update);qty.addEventListener('input',update);update();});
+
+/* Reveal only the value the user has entered in their own password field. */
+document.querySelectorAll('[data-password-toggle]').forEach(button=>{
+ const field=document.getElementById(button.getAttribute('aria-controls'));
+ if(!(field instanceof HTMLInputElement)||field.type!=='password')return;
+ const setVisible=visible=>{
+  field.type=visible?'text':'password';
+  button.setAttribute('aria-pressed',String(visible));
+  button.setAttribute('aria-label',visible?'Hide password':'Show password');
+  button.title=visible?'Hide password':'Show password';
+  button.querySelector('.password-eye').toggleAttribute('hidden',visible);
+  button.querySelector('.password-eye-off').toggleAttribute('hidden',!visible);
+ };
+ button.hidden=false;
+ button.addEventListener('click',()=>setVisible(field.type==='password'));
+ field.form?.addEventListener('submit',()=>setVisible(false));
+ window.addEventListener('pagehide',()=>setVisible(false));
+ window.addEventListener('pageshow',()=>setVisible(false));
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)setVisible(false);});
+});

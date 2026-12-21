@@ -13,10 +13,14 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  const port=await new Promise((ok,bad)=>{const timer=setTimeout(()=>bad(Error('startup timeout')),10000);child.stdout.on('data',x=>{const m=String(x).match(/listening on port (\d+)/);if(m){clearTimeout(timer);ok(m[1]);}});child.once('exit',n=>{clearTimeout(timer);bad(Error('exit '+n));});});
  const client=()=>{let cookie='';return async(path,data,csrf)=>{const r=await fetch('http://127.0.0.1:'+port+path,{method:data?'POST':'GET',headers:{Cookie:cookie,...(data&&!(data instanceof FormData)?{'Content-Type':'application/json'}:{})},body:data instanceof FormData?data:data?JSON.stringify({...data,csrf}):undefined,redirect:'manual'});if(r.headers.has('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];const png=['image/png','application/vnd.sqlite3'].includes(r.headers.get('content-type'));const bytes=png?Buffer.from(await r.arrayBuffer()):null;const text=png?'':await r.text();return {status:r.status,text,bytes,csrf:text.match(/data-csrf="([a-f0-9]{64})"/)?.[1],json:()=>JSON.parse(text)};};};
  const a=client(),b=client(),other=client();
+ for(const route of ['/login','/register','/admin/login']){const guestPage=await client()(route);assert.equal(guestPage.status,200);assert.match(guestPage.text,/type="password" value=""/);assert.match(guestPage.text,/data-password-toggle aria-controls="password-field-\d+" aria-label="Show password" aria-pressed="false"/);}
+
  assert.equal((await a('/admin/login',{login:'owner@example.com',password})).status,303);
  const ac=(await a('/admin/payment-settings')).csrf;assert.ok(ac);
  assert.equal((await b('/register',{name:'Buyer',email:'buyer@example.com',mobile:'9123456789',password:'BuyerPassword123!'})).status,303);
  const cc=(await b('/cart')).csrf;assert.ok(cc);
+ for(const [cl,route] of [[a,'/admin/security'],[b,'/account']]){const p=await cl(route);const controls=[...p.text.matchAll(/data-password-toggle aria-controls="(password-field-\d+)"/g)].map(m=>m[1]);assert.equal(controls.length,2);assert.equal(new Set(controls).size,2);for(const id of controls)assert.ok(p.text.includes('id="'+id+'"')); }
+
  // Owner-only, fixed projections, search, CSV and clean SQLite snapshot.
  const dbPage=await a('/admin/database?table=users&q=Buyer');assert.equal(dbPage.status,200);assert.match(dbPage.text,/Buyer/);assert.match(dbPage.text,/matching records/);assert.doesNotMatch(dbPage.text,/<th>password<\/th>|<th>token<\/th>/);
  assert.equal((await a('/admin/database?table=sessions')).status,404);
