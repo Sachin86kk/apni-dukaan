@@ -64,3 +64,20 @@
 .live-search-status{font-size:12px;color:var(--muted);min-height:18px;margin:8px 0 12px}
 [data-product-results][aria-busy=true]{opacity:.65;transition:opacity .15s}
 @media(max-width:760px){.shop-ui .product-info .product-quantity{font-size:11px}.live-product-search{width:100%;flex-wrap:wrap}}
+
+/* Grocery-style product cards: pack size, availability, and compact ADD/stepper. */
+.shop-ui .product-info .eyebrow{display:none}
+.shop-ui .product-info{gap:7px}
+.product-pack-size{display:block;color:var(--muted);font-size:12px;line-height:1.4}
+.shop-ui .product-info .product-quantity{font-size:11px;color:#526b65}
+.grocery-price-action{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:6px;flex-wrap:wrap}
+.grocery-price-action>strong{font-size:17px;line-height:1.2;font-weight:750}
+.grocery-cart-control{display:inline-flex;align-items:center;justify-content:center;min-height:34px;gap:0;max-width:100%}
+.grocery-cart-control .add-product,.grocery-cart-control .grocery-minus{border:1px solid #21853f;border-radius:7px;background:#f5fbf4;color:#21853f;font-size:12px;font-weight:750;min-height:34px;padding:7px 13px;line-height:1.2;box-shadow:none}
+.grocery-cart-control.has-quantity{background:#21853f;color:#fff;border-radius:7px}
+.grocery-cart-control.has-quantity .add-product,.grocery-cart-control.has-quantity .grocery-minus{background:transparent;color:#fff;border:0;font-size:17px;min-width:29px;padding:6px 8px}
+.grocery-cart-control [data-cart-qty]{font-size:13px;font-weight:700;min-width:18px;text-align:center}
+.grocery-cart-control [hidden]{display:none!important}
+.grocery-cart-control .out-stock-button{font-size:10px;padding:7px 8px}
+.unit-needs-fix{color:#97601d;font-size:12px;font-weight:600}
+@media(max-width:760px){.grocery-price-action{gap:6px}.grocery-price-action>strong{font-size:15px}.grocery-cart-control .add-product{padding:7px 10px}.product-pack-size{font-size:11px}}
