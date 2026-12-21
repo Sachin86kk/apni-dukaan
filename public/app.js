@@ -103,3 +103,9 @@ document.querySelectorAll('[data-live-product-search]').forEach(form=>{
  field.addEventListener('input',schedule);category?.addEventListener('change',search);
  form.addEventListener('submit',e=>{e.preventDefault();search();});
 });
+
+document.querySelectorAll('[data-archive-form]').forEach(form=>{
+ const all=form.querySelector('[data-archive-all]'),count=form.querySelector('[data-archive-count]'),submit=form.querySelector('[data-archive-submit]'),boxes=Array.from(form.querySelectorAll('[data-archive-select]'));
+ function update(){const n=boxes.filter(b=>b.checked).length;count.textContent=n+' selected';submit.disabled=!n||n>100;all.checked=!!boxes.length&&n===boxes.length;all.indeterminate=n>0&&n<boxes.length;all.disabled=!boxes.length;if(n>100)count.textContent=n+' selected — maximum 100 per action';}
+ all.addEventListener('change',()=>{boxes.forEach((b,i)=>b.checked=all.checked&&i<100);update();});boxes.forEach(b=>b.addEventListener('change',update));update();
+});

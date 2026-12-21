@@ -189,7 +189,28 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  assert.equal(paid(),50000);assert.match((await b(path)).text,/Refund due/);
  assert.equal((await a(admin+'/payment',{kind:'reverse',method:'Cash',amount:'500',note:'Test actual refund'},ac)).status,303);
  assert.equal(paid(),0);
-
+ // Archive only settled orders, preserve ledger and allow restore.
+ const ar='/admin/orders/archive',cr='/admin/customers/archive',cmd={action:'archive',current:password,confirm:'1'};
+ assert.equal((await a(ar,{...cmd,['selected_'+delivery]:'1',['selected_'+pickup]:'1'},ac)).status,303);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM record_archives WHERE kind='order'").get().n,2);
+ assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(delivery).status,'Completed');
+ assert.equal(db.prepare('SELECT SUM(amount) n FROM payments WHERE order_id=?').get(delivery).n,10000);
+ assert.doesNotMatch((await a('/admin/orders')).text,new RegExp('href="/admin/orders/'+delivery+'"'));
+ assert.match((await a('/admin/orders?archived=1')).text,new RegExp('href="/admin/orders/'+delivery+'"'));
+ assert.equal((await b('/orders/'+delivery)).status,200);
+ assert.equal((await a(ar,{...cmd,action:'restore',['selected_'+delivery]:'1'},ac)).status,303);
+ const open=await newOrder();assert.equal((await a(ar,{...cmd,['selected_'+open]:'1'},ac)).status,409);
+ const otherId=db.prepare("SELECT id FROM users WHERE email='other@example.com'").get().id;
+ const buyerId=db.prepare("SELECT id FROM users WHERE email='buyer@example.com'").get().id;
+ assert.equal((await a(cr,{...cmd,['selected_'+buyerId]:'1'},ac)).status,409);
+ assert.equal((await a(cr,{...cmd,['selected_'+otherId]:'1'},ac)).status,303);
+ assert.equal(db.prepare('SELECT enabled FROM users WHERE id=?').get(otherId).enabled,0);
+ assert.equal((await other('/login',{login:'other@example.com',password:'OtherPassword123!'})).status,401);
+ assert.match((await a('/admin/customers?archived=1')).text,/Other/);
+ assert.equal((await a(cr,{...cmd,action:'restore',['selected_'+otherId]:'1'},ac)).status,303);
+ assert.equal((await other('/login',{login:'other@example.com',password:'OtherPassword123!'})).status,303);
+ assert.equal((await staff(ar,{...cmd,['selected_'+pickup]:'1'},sc)).status,403);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM record_archive_audit").get().n,5);
  }finally{db.close();}
  }finally{if(child.exitCode===null){child.kill();await once(child,'exit');}rmSync(dir,{recursive:true,force:true});}
 });
