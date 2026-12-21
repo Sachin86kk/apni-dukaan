@@ -200,9 +200,21 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  assert.equal((await b('/orders/'+delivery)).status,200);
  assert.equal((await a(ar,{...cmd,action:'restore',['selected_'+delivery]:'1'},ac)).status,303);
  const open=await newOrder();assert.equal((await a(ar,{...cmd,['selected_'+open]:'1'},ac)).status,409);
+ const activeOrders=(await a('/admin/orders')).text,inactiveOrders=(await a('/admin/orders?view=inactive')).text;
+ assert.match(activeOrders,new RegExp('href="/admin/orders/'+open+'"'));
+ assert.doesNotMatch(activeOrders,new RegExp('href="/admin/orders/'+delivery+'"'));
+ assert.match(inactiveOrders,new RegExp('href="/admin/orders/'+delivery+'"'));
+ assert.doesNotMatch(inactiveOrders,new RegExp('href="/admin/orders/'+open+'"'));
+ assert.doesNotMatch(inactiveOrders,new RegExp('href="/admin/orders/'+pickup+'"'));
+ assert.match((await a('/admin/orders?view=inactive&status=Completed')).text,new RegExp('href="/admin/orders/'+delivery+'"'));
+
  const otherId=db.prepare("SELECT id FROM users WHERE email='other@example.com'").get().id;
  const buyerId=db.prepare("SELECT id FROM users WHERE email='buyer@example.com'").get().id;
  assert.equal((await a(cr,{...cmd,['selected_'+buyerId]:'1'},ac)).status,409);
+ db.prepare('UPDATE users SET enabled=0 WHERE id=?').run(otherId);
+ assert.doesNotMatch((await a('/admin/customers')).text,new RegExp('href="/admin/customers/'+otherId+'"'));
+ assert.match((await a('/admin/customers?view=inactive')).text,new RegExp('href="/admin/customers/'+otherId+'"'));
+ db.prepare('UPDATE users SET enabled=1 WHERE id=?').run(otherId);
  assert.equal((await a(cr,{...cmd,['selected_'+otherId]:'1'},ac)).status,303);
  assert.equal(db.prepare('SELECT enabled FROM users WHERE id=?').get(otherId).enabled,0);
  assert.equal((await other('/login',{login:'other@example.com',password:'OtherPassword123!'})).status,401);
