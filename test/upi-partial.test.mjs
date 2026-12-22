@@ -265,6 +265,31 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  assert.equal((await a('/v2/admin/inventory/bulk',{reason:'Stale count',['selected_'+rev.new_product_id]:'1',['stock_'+rev.new_product_id]:'9',['version_'+rev.new_product_id]:nv},ac)).status,409);
  assert.match((await b('/')).text,/Available: 4 kg/);
  assert.equal((await a('/v2/admin/orders')).status,200);assert.equal((await a('/v2/admin/stock')).status,200);
+ // Atomic delivery, full payment and explicitly approved udhaar.
+ const settlementOrder=async()=>{const r=await b('/api/orders',{...req,mode:'COD',items:[{id:rev.new_product_id,qty:1}]},cc);assert.equal(r.status,201,r.text);const id=r.json().id,p='/admin/orders/'+id;assert.equal((await a(p+'/accept',{},ac)).status,303);assert.equal((await a(p+'/message',{kind:'ready'},ac)).status,303);assert.equal((await a(p+'/dispatch',{},ac)).status,303);return {id,p};};
+ const cash=await settlementOrder(),fullPay={settlementMode:'full',received:'60',receiptMethod:'Cash',confirmDelivered:'1'};
+ assert.match((await a(cash.p)).text,/data-delivery-settlement/);
+ assert.equal((await a(cash.p+'/delivered',{...fullPay,received:'59'},ac)).status,400);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM payments WHERE order_id=?').get(cash.id).n,0);
+ assert.equal((await a(cash.p+'/delivered',fullPay,ac)).status,303);
+ assert.equal(db.prepare('SELECT SUM(amount) n FROM payments WHERE order_id=?').get(cash.id).n,6000);
+ assert.equal((await a(cash.p+'/delivered',fullPay,ac)).status,409);
+ const creditOrder=await settlementOrder(),creditPay={settlementMode:'credit',received:'20',receiptMethod:'UPI (manual)',deliveryUtr:'112233445566',confirmBank:'1',confirmDelivered:'1',confirmCredit:'1'};
+ assert.equal((await a(creditOrder.p+'/delivered',{...creditPay,confirmCredit:''},ac)).status,400);
+ assert.equal((await a(creditOrder.p+'/delivered',{...creditPay,confirmBank:''},ac)).status,400);
+ assert.equal((await a(creditOrder.p+'/delivered',creditPay,ac)).status,303);
+ assert.equal(db.prepare('SELECT remaining FROM delivery_settlements WHERE order_id=?').get(creditOrder.id).remaining,4000);
+ assert.equal(db.prepare('SELECT status FROM orders WHERE id=?').get(creditOrder.id).status,'Completed');
+ assert.equal(db.prepare('SELECT SUM(amount) n FROM payments WHERE order_id=?').get(creditOrder.id).n,2000);
+ assert.equal((await a(ar,{...cmd,['selected_'+creditOrder.id]:'1'},ac)).status,409);
+ const zeroOrder=await settlementOrder();
+ assert.equal((await a(zeroOrder.p+'/delivered',{...creditPay,received:'0',receiptMethod:'',deliveryUtr:'',confirmBank:''},ac)).status,303);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM payments WHERE order_id=?').get(zeroOrder.id).n,0);
+ assert.equal(db.prepare('SELECT remaining FROM delivery_settlements WHERE order_id=?').get(zeroOrder.id).remaining,6000);
+ const upiOrder=await settlementOrder();
+ assert.equal((await a(upiOrder.p+'/delivered',{...fullPay,receiptMethod:'UPI (manual)',deliveryUtr:'112233445566',confirmBank:'1'},ac)).status,400);
+ assert.equal((await a(upiOrder.p+'/delivered',{...fullPay,receiptMethod:'UPI (manual)',deliveryUtr:'223344556677',confirmBank:'1'},ac)).status,303);
+
 
 
  }finally{db.close();}
