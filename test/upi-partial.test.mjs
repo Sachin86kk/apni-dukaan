@@ -242,6 +242,30 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  assert.match((await a(productUrl+'?archived=1')).text,new RegExp('data-related-order="'+open+'"'));
  assert.equal((await a(productAction+'/restore',{current:password,confirm:'1'},ac)).status,303);
  assert.match((await a(productUrl+'?view=inactive')).text,new RegExp('data-related-order="'+open+'"'));
+ // V2 preserves the old product and old orders when pack size changes.
+ assert.equal((await a('/v2/admin')).status,200);assert.match((await a('/v2/admin')).text,/Seller Hub/);
+ assert.match((await a('/v2/admin/products')).text,/AD-000001/);assert.equal((await client()('/v2/admin/products')).status,303);
+ const newPackOrder=await newOrder(),oldProduct=db.prepare('SELECT * FROM products WHERE id=1').get();
+ const v2Page=await a('/v2/admin/products/1');assert.match(v2Page.text,/Pack-size revision/);assert.match(v2Page.text,new RegExp('data-related-order="'+newPackOrder+'"'));const version=v2Page.text.match(/name="version" value="([a-f0-9]{64})"/)[1];
+ const change={version,name:'Rice',category:'Grocery',unit:'500 g',price:'60',stock:String(oldProduct.stock),active:'1',description:'',reason:'Recount smaller packs',allocation:'recount',newStock:String(oldProduct.stock*2),confirmRevision:'1'};
+ assert.equal((await a('/v2/admin/products/1',{...change,confirmRevision:''},ac)).status,400);
+ assert.equal((await a('/v2/admin/products/1',{...change,version:'bad'},ac)).status,409);
+ assert.equal((await a('/v2/admin/products/1',change,ac)).status,303);
+ const rev=db.prepare('SELECT * FROM inventory_v2_revisions WHERE old_product_id=1').get();assert.ok(rev.new_product_id>1);
+ assert.equal(db.prepare('SELECT active FROM products WHERE id=1').get().active,0);assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock,0);
+ assert.equal(db.prepare('SELECT unit FROM order_items WHERE order_id=? AND product_id=1').get(newPackOrder).unit,'kg');
+ assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(rev.new_product_id).stock,oldProduct.stock*2);
+ assert.equal((await b('/orders/'+newPackOrder+'/cancel',{confirmCancel:'1'},cc)).status,303);
+ assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock,1);assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(rev.new_product_id).stock,oldProduct.stock*2);
+ assert.match((await a('/v2/admin/inventory?state=archived_stock')).text,/AD-000001/);
+ assert.match((await a('/v2/admin/products/'+rev.new_product_id)).text,/Previous SKU/);
+ const newSkuPage=await a('/v2/admin/products/'+rev.new_product_id);const nv=newSkuPage.text.match(/name="version" value="([a-f0-9]{64})"/)[1];
+ assert.equal((await a('/v2/admin/inventory/bulk',{reason:'Cycle count',['selected_'+rev.new_product_id]:'1',['stock_'+rev.new_product_id]:'8',['version_'+rev.new_product_id]:nv},ac)).status,303);
+ assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(rev.new_product_id).stock,8);
+ assert.equal((await a('/v2/admin/inventory/bulk',{reason:'Stale count',['selected_'+rev.new_product_id]:'1',['stock_'+rev.new_product_id]:'9',['version_'+rev.new_product_id]:nv},ac)).status,409);
+ assert.match((await b('/')).text,/Available: 4 kg/);
+ assert.equal((await a('/v2/admin/orders')).status,200);assert.equal((await a('/v2/admin/stock')).status,200);
+
 
  }finally{db.close();}
  }finally{if(child.exitCode===null){child.kill();await once(child,'exit');}rmSync(dir,{recursive:true,force:true});}
