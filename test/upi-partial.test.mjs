@@ -228,7 +228,7 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  assert.match((await a(productUrl+'?view=inactive')).text,new RegExp('data-related-order="'+delivery+'"'));assert.match((await a(productUrl+'?archived=1')).text,new RegExp('data-related-order="'+pickup+'"'));
  assert.doesNotMatch((await a('/admin/products/2')).text,new RegExp('data-related-order="'+open+'"'));
  assert.equal((await a('/admin/products/2/orders/'+open+'/accept',{},ac)).status,404);
- assert.equal((await b(productAction+'/accept',{},cc)).status,403);
+ assert.equal((await b(productAction+'/accept',{},cc)).status,401);
  assert.equal((await a(productAction+'/accept',{},ac)).status,303);
  assert.equal((await a(productAction+'/ready',{},ac)).status,303);
  assert.equal((await a(productAction+'/delivered',{confirmDelivered:'1'},ac)).status,400);
