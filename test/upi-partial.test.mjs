@@ -223,6 +223,26 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  assert.equal((await other('/login',{login:'other@example.com',password:'OtherPassword123!'})).status,303);
  assert.equal((await staff(ar,{...cmd,['selected_'+pickup]:'1'},sc)).status,403);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM record_archive_audit").get().n,5);
+ const productUrl='/admin/products/1',productAction=productUrl+'/orders/'+open;
+ const related=await a(productUrl);assert.equal(related.status,200);assert.match(related.text,/Related orders/);assert.match(related.text,new RegExp('data-related-order="'+open+'"'));assert.doesNotMatch(related.text,new RegExp('data-related-order="'+delivery+'"'));
+ assert.match((await a(productUrl+'?view=inactive')).text,new RegExp('data-related-order="'+delivery+'"'));assert.match((await a(productUrl+'?archived=1')).text,new RegExp('data-related-order="'+pickup+'"'));
+ assert.doesNotMatch((await a('/admin/products/2')).text,new RegExp('data-related-order="'+open+'"'));
+ assert.equal((await a('/admin/products/2/orders/'+open+'/accept',{},ac)).status,404);
+ assert.equal((await b(productAction+'/accept',{},cc)).status,403);
+ assert.equal((await a(productAction+'/accept',{},ac)).status,303);
+ assert.equal((await a(productAction+'/ready',{},ac)).status,303);
+ assert.equal((await a(productAction+'/delivered',{confirmDelivered:'1'},ac)).status,400);
+ assert.equal((await a(productAction+'/remove',{current:password,confirm:'1'},ac)).status,409);
+ assert.equal((await a(productAction+'/dispatch',{},ac)).status,303);
+ assert.equal((await a('/admin/orders/'+open+'/payment',{kind:'receipt',method:'Cash',amount:'100',note:'Product order paid'},ac)).status,303);
+ assert.equal((await a(productAction+'/delivered',{confirmDelivered:'1'},ac)).status,303);
+ assert.equal((await b('/api/orders/'+open+'/state')).json().stage,'delivered');
+ assert.equal((await staff(productAction+'/remove',{current:password,confirm:'1'},sc)).status,403);
+ assert.equal((await a(productAction+'/remove',{current:password,confirm:'1'},ac)).status,303);
+ assert.match((await a(productUrl+'?archived=1')).text,new RegExp('data-related-order="'+open+'"'));
+ assert.equal((await a(productAction+'/restore',{current:password,confirm:'1'},ac)).status,303);
+ assert.match((await a(productUrl+'?view=inactive')).text,new RegExp('data-related-order="'+open+'"'));
+
  }finally{db.close();}
  }finally{if(child.exitCode===null){child.kill();await once(child,'exit');}rmSync(dir,{recursive:true,force:true});}
 });
