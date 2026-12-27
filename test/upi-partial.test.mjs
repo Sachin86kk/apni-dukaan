@@ -315,5 +315,22 @@ test('Google login starts only with credentials and rejects unsolicited callback
  assert.equal((await fetch(base+'/auth/google/callback?code=fake&state=bad',{redirect:'manual'})).status,400);
  const canceled=base+'/auth/google/callback?error=access_denied&state='+loc.searchParams.get('state');assert.equal((await fetch(canceled,{headers:{Cookie:cookie},redirect:'manual'})).status,400);assert.equal((await fetch(canceled,{headers:{Cookie:cookie},redirect:'manual'})).status,400);
  assert.equal((await fetch(base+'/auth/google/link',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',redirect:'manual'})).status,401);
+ const reg=await fetch(base+'/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Google Test',email:'google-test@example.com',password:'GoogleTestPassword123!'}),redirect:'manual'});assert.equal(reg.status,303);const customerCookie=reg.headers.get('set-cookie').split(';')[0];const profile=()=>fetch(base+'/account',{headers:{Cookie:customerCookie}});
+ let html=await (await profile()).text();assert.match(html,/action="\/account\/password"/);
+ const db=new DatabaseSync(join(dir,'db.sqlite'));try{
+ const id=db.prepare("SELECT id FROM users WHERE email='google-test@example.com'").get().id;
+ db.prepare('INSERT INTO google_identities(subject,user_id,google_only) VALUES(?,?,0)').run('test-subject',id);
+ db.prepare("UPDATE sessions SET auth_method='google' WHERE user_id=?").run(id);
+ html=await (await profile()).text();assert.doesNotMatch(html,/action="\/account\/password"/);const csrf=html.match(/data-csrf="([a-f0-9]{64})"/)[1];
+ assert.equal((await fetch(base+'/account/password',{method:'POST',headers:{Cookie:customerCookie,'Content-Type':'application/json'},body:JSON.stringify({csrf,current:'GoogleTestPassword123!',password:'ChangedPassword123!'}),redirect:'manual'})).status,403);
+ db.prepare("UPDATE sessions SET auth_method='password' WHERE user_id=?").run(id);
+ assert.match(await (await profile()).text(),/action="\/account\/password"/);
+ db.prepare("UPDATE sessions SET auth_method='legacy' WHERE user_id=?").run(id);
+ assert.doesNotMatch(await (await profile()).text(),/action="\/account\/password"/);
+ db.prepare('UPDATE google_identities SET google_only=1 WHERE user_id=?').run(id);
+ db.prepare("UPDATE sessions SET auth_method='password' WHERE user_id=?").run(id);
+ assert.doesNotMatch(await (await profile()).text(),/action="\/account\/password"/);
+ }finally{db.close();}
+
  }finally{if(child.exitCode===null){child.kill();await once(child,'exit');}rmSync(dir,{recursive:true,force:true});}
 });
