@@ -1,6 +1,6 @@
 FROM node:22-bookworm-slim
 WORKDIR /app
-COPY package.json package-lock.json server.mjs whatsapp.mjs sender.mjs ./
+COPY package.json package-lock.json server.mjs whatsapp.mjs sender.mjs google-auth.mjs ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && node --check server.mjs
 COPY public ./public
 COPY scripts ./scripts

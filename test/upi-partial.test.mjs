@@ -295,3 +295,25 @@ test('UPI partial and full amounts, owner recipient snapshot, ledger, and author
  }finally{db.close();}
  }finally{if(child.exitCode===null){child.kill();await once(child,'exit');}rmSync(dir,{recursive:true,force:true});}
 });
+
+test('Google identity token verification rejects invalid signature, nonce, audience and expired claims',async()=>{
+ const {generateKeyPairSync,sign}=await import('node:crypto');const {validateGoogleIdToken}=await import('../google-auth.mjs');
+ const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});const key={...publicKey.export({format:'jwk'}),kid:'test-key',alg:'RS256',use:'sig'},jwks={keys:[key]},now=Math.floor(Date.now()/1000),clientId='test.apps.googleusercontent.com',nonce='test-nonce';
+ const claims={iss:'https://accounts.google.com',aud:clientId,nonce,iat:now,exp:now+300,sub:'google-test-sub',email:'test@example.com',email_verified:true,name:'Test'};
+ const make=(c,h={alg:'RS256',kid:'test-key'})=>{const data=Buffer.from(JSON.stringify(h)).toString('base64url')+'.'+Buffer.from(JSON.stringify(c)).toString('base64url');return data+'.'+sign('RSA-SHA256',Buffer.from(data),privateKey).toString('base64url');};
+ assert.equal(validateGoogleIdToken(make(claims),jwks,clientId,nonce,now).sub,claims.sub);
+ for(const patch of [{aud:'other'},{iss:'https://bad.example'},{nonce:'wrong'},{exp:now-1},{email_verified:false},{sub:''},{azp:'other'}])assert.throws(()=>validateGoogleIdToken(make({...claims,...patch}),jwks,clientId,nonce,now));
+ assert.throws(()=>validateGoogleIdToken(make(claims,{alg:'none',kid:'test-key'}),jwks,clientId,nonce,now));
+ assert.throws(()=>validateGoogleIdToken(make(claims).split('.').slice(0,2).join('.')+'.AAAA',jwks,clientId,nonce,now));
+});
+test('Google login starts only with credentials and rejects unsolicited callbacks',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'dukaan-google-'));const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,NODE_ENV:'test',AUTH_MODE:'password',REQUIRE_VERIFIED_SIGNUP:'false',PUBLIC_URL:'http://localhost:3000',COOKIE_SECURE:'false',GOOGLE_CLIENT_ID:'test.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'test-only',DB_PATH:join(dir,'db.sqlite'),PORT:'0',HOST:'127.0.0.1',ADMIN_EMAIL:'owner@example.com',ADMIN_PASSWORD:'TestOwnerPassword123!',DEMO_DATA:'false'},stdio:['ignore','pipe','inherit']});
+ try{const port=await new Promise((ok,bad)=>{const timer=setTimeout(()=>bad(Error('startup timeout')),10000);child.stdout.on('data',x=>{const m=String(x).match(/listening on port (\d+)/);if(m){clearTimeout(timer);ok(m[1]);}});child.once('exit',n=>{clearTimeout(timer);bad(Error('exit '+n));});});const base='http://127.0.0.1:'+port;
+ const loginPage=await fetch(base+'/login');assert.match(await loginPage.text(),/href="\/auth\/google\/start"/);
+ const adminPage=await fetch(base+'/admin/login');assert.doesNotMatch(await adminPage.text(),/href="\/auth\/google\/start"/);
+ const r=await fetch(base+'/auth/google/start',{redirect:'manual'});assert.equal(r.status,303);const loc=new URL(r.headers.get('location'));assert.equal(loc.origin,'https://accounts.google.com');assert.equal(loc.searchParams.get('code_challenge_method'),'S256');assert.equal(loc.searchParams.get('scope'),'openid email profile');assert.equal(loc.searchParams.get('redirect_uri'),'http://localhost:3000/auth/google/callback');assert.ok(loc.searchParams.get('nonce'));const cookie=r.headers.get('set-cookie').split(';')[0];
+ assert.equal((await fetch(base+'/auth/google/callback?code=fake&state=bad',{redirect:'manual'})).status,400);
+ const canceled=base+'/auth/google/callback?error=access_denied&state='+loc.searchParams.get('state');assert.equal((await fetch(canceled,{headers:{Cookie:cookie},redirect:'manual'})).status,400);assert.equal((await fetch(canceled,{headers:{Cookie:cookie},redirect:'manual'})).status,400);
+ assert.equal((await fetch(base+'/auth/google/link',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',redirect:'manual'})).status,401);
+ }finally{if(child.exitCode===null){child.kill();await once(child,'exit');}rmSync(dir,{recursive:true,force:true});}
+});
