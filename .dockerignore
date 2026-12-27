@@ -9,3 +9,4 @@ node_modules/
 test/*
 !test/upi-partial.test.mjs
 !test/whatsapp.test.mjs
+.wa-device/

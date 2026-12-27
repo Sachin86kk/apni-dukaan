@@ -1,7 +1,7 @@
 FROM node:22-bookworm-slim
 WORKDIR /app
-COPY package.json server.mjs whatsapp.mjs ./
-RUN npm install --omit=dev --package-lock=false --ignore-scripts --no-audit --no-fund && node --check server.mjs
+COPY package.json package-lock.json server.mjs whatsapp.mjs sender.mjs ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && node --check server.mjs
 COPY public ./public
 COPY scripts ./scripts
 COPY test/upi-partial.test.mjs ./test/upi-partial.test.mjs

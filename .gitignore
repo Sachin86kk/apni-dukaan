@@ -5,3 +5,5 @@ node_modules/
 data/
 
 backups/
+
+.wa-device/

@@ -88,3 +88,83 @@ test('owner simulation and customer flow with fake transport', {timeout:20000},a
  cookie='';
  await call('/otp/verify',{mobile,code:loginCode},400);
 });
+
+import {EventEmitter} from 'node:events';
+import {linkedDevice} from '../sender.mjs';
+import {mkdtempSync,rmSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+test('Baileys phone pairing, restart, scoped test delivery and disconnect',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'wa-device-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ let sock,delivery,number;
+ function fake({auth}){
+   const ev=new EventEmitter();
+   sock={ev,auth,end(){},async logout(){},async requestPairingCode(n){number=n;return 'ABCD1234';},
+     async sendMessage(jid,body){delivery={jid,body};return {key:{id:'test'}};}};
+   setImmediate(()=>ev.emit('connection.update',{qr:'ready'}));
+   return sock;
+ }
+ const device=await linkedDevice(join(dir,'store.sqlite'),fake);
+ await assert.rejects(device.send('9000000000','123456'));
+ assert.equal(await device.pair('919000000001'),'ABCD1234');
+ assert.equal(number,'919000000001');
+ assert.equal(device.ready(),false);
+ sock.auth.creds.account={details:Buffer.from('fixture')};
+ sock.ev.emit('creds.update',{});
+ sock.ev.emit('connection.update',{isNewLogin:true});
+ sock.ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:515}}}});
+ assert.equal(device.status(),'Reconnecting');
+ const previous=sock;
+ await new Promise(resolve=>setTimeout(resolve,1200));
+ assert.notEqual(previous,sock);
+ sock.ev.emit('connection.update',{connection:'open'});
+ assert.ok(device.ready());
+ await assert.rejects(device.pair('919000000002'));
+ const codes=challenges();
+ await codes.send('real','9000000000',device.send);
+ assert.equal(delivery.jid,'919000000000@s.whatsapp.net');
+ const otp=delivery.body.text.match(/\d{6}/)[0];
+ assert.ok(codes.verify('real',otp));
+ assert.ok(!codes.verify('real',otp));
+ assert.ok(existsSync(join(dir,'.wa-device/device.sqlite')));
+ await device.disconnect();
+ assert.ok(!device.ready());
+ assert.ok(!existsSync(join(dir,'.wa-device/device.sqlite')));
+});
+
+test('Baileys owner page is available without API credentials, pairing requires owner password',{timeout:15000},async t=>{
+ const password='fixture-only-secret';
+ const child=spawn(process.execPath,['server.mjs'],{stdio:['ignore','pipe','inherit'],env:{
+    ADMIN_EMAIL:'owner@example.com',ADMIN_PASSWORD:password,
+    DB_PATH:':memory:',PORT:'0',HOST:'127.0.0.1',AUTH_MODE:'password'}});
+ t.after(()=>child.kill());
+ const base='http://127.0.0.1:'+String((await once(child.stdout,'data'))[0]).match(/port (\d+)/)[1];
+ const login=await fetch(base+'/admin/login',{method:'POST',redirect:'manual',body:new URLSearchParams({login:'owner@example.com',password})});
+ const headers={cookie:login.headers.get('set-cookie').split(';')[0]};
+ const page=await (await fetch(base+'/admin/whatsapp',{headers})).text();
+ assert.match(page,/Get pairing code/);
+ assert.doesNotMatch(page,/WA_TOKEN/);
+ const csrf=page.match(/data-csrf="([^"]+)"/)[1];
+ const r=await fetch(base+'/admin/whatsapp/pair',{headers,method:'POST',body:new URLSearchParams({current:'wrong',mobile:'9000000000',csrf})});
+ assert.equal(r.status,403);
+});
+
+test('reopen saved Baileys identity without requesting a second pairing code',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'wa-resume-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const {mkdirSync}=await import('node:fs');
+ const {useSqliteAuthState}=await import('@whiskeysockets/baileys');
+ mkdirSync(join(dir,'.wa-device'));
+ const auth=await useSqliteAuthState({dbPath:join(dir,'.wa-device/device.sqlite'),driver:'node:sqlite'});
+ auth.state.creds.account={details:Buffer.from('test')};
+ await auth.saveCreds();
+ auth.close();
+ const ev=new EventEmitter();
+ const device=await linkedDevice(join(dir,'shop.sqlite'),()=>({ev,end(){},async logout(){}}));
+ assert.equal(device.status(),'Connecting');
+ ev.emit('connection.update',{connection:'open'});
+ assert.ok(device.ready());
+ await device.disconnect();
+});
